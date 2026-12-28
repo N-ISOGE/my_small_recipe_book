@@ -9,11 +9,6 @@
 
 -   [Astro Cactus theme](https://github.com/chrismwilliams/astro-theme-cactus/) v8.3.0 기반으로 적용중
 
-## 문서
-
--   [원본(Astro Cactus) 업데이트 따라가기](docs/upstream-update.md)
--   [Obsidian 노트를 블로그 글로 옮겨 적을 때](docs/obsidian.md)
-
 ## License
 
 MIT
