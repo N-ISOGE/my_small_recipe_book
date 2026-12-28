@@ -2,6 +2,44 @@ import type { MdastPluginDefinition } from "satteri";
 import { h } from "../utils/remark";
 
 const DIRECTIVE_NAME = "github";
+const GITHUB_PREFIX = "https://github.com/";
+const GITHUB_USERNAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const GITHUB_REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
+
+type ParsedGithubTarget =
+	| { kind: "user"; target: string; owner: string }
+	| { kind: "repo"; target: string; owner: string; repo: string };
+
+export function parseGithubTarget(rawTarget: string): ParsedGithubTarget | null {
+	let normalized = rawTarget.startsWith(GITHUB_PREFIX)
+		? rawTarget.slice(GITHUB_PREFIX.length)
+		: rawTarget;
+	normalized = normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
+
+	const parts = normalized.split("/");
+	if (parts.length === 1) {
+		const [owner] = parts;
+		if (!owner || !GITHUB_USERNAME_RE.test(owner)) return null;
+		return { kind: "user", target: owner, owner };
+	}
+
+	if (parts.length === 2) {
+		const [owner, repo] = parts;
+		if (
+			!owner ||
+			!repo ||
+			!GITHUB_USERNAME_RE.test(owner) ||
+			!GITHUB_REPO_RE.test(repo) ||
+			repo === "." ||
+			repo === ".."
+		) {
+			return null;
+		}
+		return { kind: "repo", target: `${owner}/${repo}`, owner, repo };
+	}
+
+	return null;
+}
 
 export function satteriGithubCardPlugin(): MdastPluginDefinition {
 	return {
@@ -9,59 +47,21 @@ export function satteriGithubCardPlugin(): MdastPluginDefinition {
 		leafDirective(node) {
 			if (node.name !== DIRECTIVE_NAME) return;
 
-			let repoName = node.attributes?.repo ?? node.attributes?.user ?? null;
-			if (!repoName) return; // Left as a directive; admonitions plugin restores it to text.
+			const rawTarget = node.attributes?.repo ?? node.attributes?.user ?? null;
+			if (!rawTarget) return; // Left as a directive; admonitions plugin restores it to text.
 
-			repoName = repoName.endsWith("/") ? repoName.slice(0, -1) : repoName; // Remove trailing slash
-			repoName = repoName.startsWith("https://github.com/")
-				? repoName.replace("https://github.com/", "")
-				: repoName; // Remove leading URL
+			const parsed = parseGithubTarget(rawTarget);
+			if (!parsed) return; // Left as a directive; admonitions plugin restores it to text.
 
-			const repoParts = repoName.split("/");
 			const simpleUUID = `GC-${crypto.randomUUID()}`;
-			const realUrl = `https://github.com/${repoName}`;
+			const realUrl = `${GITHUB_PREFIX}${parsed.target}`;
 
-			// If its a repo link
-			if (repoParts.length > 1) {
-				const script = h("script", {}, [
-					{
-						type: "text",
-						value: `
-				fetch('https://api.github.com/repos/${repoName}', { referrerPolicy: "no-referrer" })
-					.then(response => response.json())
-					.then(data => {
-						const t = document.getElementById('${simpleUUID}');
-						t.classList.remove("gh-loading");
-
-						if (data.description) {
-							t.querySelector('.gh-description').innerText = data.description.replace(/:[a-zA-Z0-9_]+:/g, '');
-						} else {
-							t.querySelector('.gh-description').style.display = 'none';
-						}
-						if (data.language) t.querySelector('.gh-language').innerText = data.language;
-        		t.querySelector('.gh-forks').innerText = Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(data.forks).replaceAll("\u202f", '');
-        		t.querySelector('.gh-stars').innerText = Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(data.stargazers_count).replaceAll("\u202f", '');
-						const avatarEl = t.querySelector('.gh-avatar');
-        		avatarEl.style.backgroundImage = 'url(' + data.owner.avatar_url + ')';
-
-						if (data.license?.spdx_id) {
-							t.querySelector('.gh-license').innerText = data.license?.spdx_id
-						} else {
-							t.querySelector('.gh-license').style.display = 'none';
-						};
-					})
-				.catch(err => {
-        	document.getElementById('${simpleUUID}').classList.add("gh-error")
-         	console.warn("[GITHUB-CARD] Error loading card for ${repoName} | ${simpleUUID}.", err)
-      	})
-			`,
-					},
-				]);
-
+			// If it's a repo link
+			if (parsed.kind === "repo") {
 				const hTitle = h("div", { class: "gh-title title" }, [
 					h("span", { class: "gh-avatar" }),
 					h("a", { class: "gh-text not-prose cactus-link", href: realUrl }, [
-						{ type: "text", value: `${repoParts[0]}/${repoParts[1]}` },
+						{ type: "text", value: `${parsed.owner}/${parsed.repo}` },
 					]),
 					h("span", { class: "gh-icon" }),
 				]);
@@ -77,46 +77,32 @@ export function satteriGithubCardPlugin(): MdastPluginDefinition {
 					{ type: "text", value: "Lorem ipsum dolor sit amet, consectetur adipiscing elit." },
 				]);
 
-				return h("div", { id: simpleUUID, class: "github-card gh-loading" }, [
-					hTitle,
-					hDescription,
-					hChips,
-					script,
-				]);
+				return h(
+					"div",
+					{
+						id: simpleUUID,
+						class: "github-card gh-loading",
+						"data-github-target": parsed.target,
+						"data-github-kind": parsed.kind,
+					},
+					[hTitle, hDescription, hChips],
+				);
 			}
 
-			// If its a user link
-			if (repoParts.length === 1) {
-				const script = h("script", {}, [
-					{
-						type: "text",
-						value: `
-				fetch('https://api.github.com/users/${repoName}', { referrerPolicy: "no-referrer" })
-					.then(response => response.json())
-					.then(data => {
-						const t = document.getElementById('${simpleUUID}');
-						t.classList.remove("gh-loading");
-
-						const avatarEl = t.querySelector('.gh-avatar');
-        		avatarEl.style.backgroundImage = 'url(' + data.avatar_url + ')';
-						t.querySelector('.gh-followers').innerText = Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(data.followers).replaceAll("\u202f", '');
-						t.querySelector('.gh-repositories').innerText = Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(data.public_repos).replaceAll("\u202f", '');
-						if (data.location) t.querySelector('.gh-region').innerText = data.location;
-
-					})
-				.catch(err => {
-        	const c = document.getElementById('${simpleUUID}').classList.add("gh-error")
-         	console.warn("[GITHUB-CARD] Error loading card for ${repoName} | ${simpleUUID}.", err)
-      	})
-			`,
-					},
-				]);
-
-				return h("div", { id: simpleUUID, class: "github-card gh-simple gh-loading" }, [
+			// If it's a user link
+			return h(
+				"div",
+				{
+					id: simpleUUID,
+					class: "github-card gh-simple gh-loading",
+					"data-github-target": parsed.target,
+					"data-github-kind": parsed.kind,
+				},
+				[
 					h("div", { class: "gh-title title" }, [
 						h("span", { class: "gh-avatar" }),
 						h("a", { class: "gh-text not-prose cactus-link", href: realUrl }, [
-							{ type: "text", value: repoParts[0] },
+							{ type: "text", value: parsed.owner },
 						]),
 						h("span", { class: "gh-icon" }),
 					]),
@@ -125,10 +111,8 @@ export function satteriGithubCardPlugin(): MdastPluginDefinition {
 						h("span", { class: "gh-repositories" }, [{ type: "text", value: "00K" }]),
 						h("span", { class: "gh-region" }, [{ type: "text", value: "" }]),
 					]),
-					script,
-				]);
-			}
-			return undefined;
+				],
+			);
 		},
 	};
 }
