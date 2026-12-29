@@ -1,19 +1,184 @@
 ---
 import "@/styles/blocks/search.css";
+
+const baseUrl = import.meta.env.BASE_URL;
+const bundlePath = `${baseUrl.replace(/\/$/, "")}/pagefind/`;
 ---
 
-<script>
-	(() => {
-		if (import.meta.env.DEV) return;
-		const onIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1));
-		onIdle(async () => {
-			await import("@pagefind/component-ui");
-		});
-	})();
-</script>
+<button
+	aria-expanded="false"
+	aria-haspopup="dialog"
+	aria-keyshortcuts="Control+K Meta+K"
+	aria-label="Search"
+	class="pf-trigger-btn ms-auto"
+	data-base-url={baseUrl}
+	data-bundle-path={bundlePath}
+	id="search"
+	type="button"
+>
+	<svg
+		aria-hidden="true"
+		class="pf-trigger-icon"
+		fill="none"
+		focusable="false"
+		stroke="currentColor"
+		stroke-linecap="round"
+		stroke-linejoin="round"
+		stroke-width="1.5"
+		viewBox="0 0 24 24"
+		xmlns="http://www.w3.org/2000/svg"
+	>
+		<path d="M0 0h24v24H0z" stroke="none"></path>
+		<path d="M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0M21 21l-6-6"></path>
+	</svg>
+</button>
 
-<pagefind-config
-	baseUrl={`${import.meta.env.BASE_URL}`}
-	bundle-path={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/pagefind/`}></pagefind-config>
-<pagefind-modal-trigger id="search" class="ms-auto" hide-shortcut compact></pagefind-modal-trigger>
-<pagefind-modal></pagefind-modal>
+<script>
+	import searchModalCssUrl from "@/styles/blocks/search-modal.css?url";
+
+	interface PagefindModalElement extends HTMLElement {
+		dialogEl: HTMLDialogElement | null;
+		isOpen: boolean;
+		open(): void;
+		close(): void;
+	}
+
+	const loadStylesheet = (href: string): Promise<void> => {
+		const existing = document.querySelector<HTMLLinkElement>(
+			`link[rel="stylesheet"][data-pagefind-modal-css]`,
+		);
+		if (existing?.dataset.loaded === "true") {
+			return Promise.resolve();
+		}
+
+		return new Promise((resolve, reject) => {
+			const link = existing ?? document.createElement("link");
+			link.rel = "stylesheet";
+			link.href = href;
+			link.dataset.pagefindModalCss = "true";
+
+			const onLoad = () => {
+				link.dataset.loaded = "true";
+				resolve();
+			};
+			const onError = () => {
+				link.remove();
+				reject(new Error(`Failed to load Pagefind modal stylesheet: ${href}`));
+			};
+
+			link.addEventListener("load", onLoad, { once: true });
+			link.addEventListener("error", onError, { once: true });
+
+			if (!existing) {
+				document.head.appendChild(link);
+			}
+		});
+	};
+
+	const triggerBtn = document.getElementById("search");
+
+	if (triggerBtn instanceof HTMLButtonElement) {
+		const baseUrl = triggerBtn.dataset.baseUrl || "/";
+		const bundlePath = triggerBtn.dataset.bundlePath || "/pagefind/";
+		let loadPromise: Promise<PagefindModalElement> | null = null;
+		let closeListenerAttached = false;
+
+		const loadPagefindModal = (): Promise<PagefindModalElement> => {
+			if (loadPromise) return loadPromise;
+
+			loadPromise = (async () => {
+				await Promise.all([loadStylesheet(searchModalCssUrl), import("@pagefind/component-ui")]);
+				await customElements.whenDefined("pagefind-modal");
+
+				if (!document.querySelector("pagefind-config")) {
+					const configEl = document.createElement("pagefind-config");
+					configEl.setAttribute("base-url", baseUrl);
+					configEl.setAttribute("bundle-path", bundlePath);
+					document.body.appendChild(configEl);
+				}
+
+				let modalEl = document.querySelector("pagefind-modal") as PagefindModalElement | null;
+				if (!modalEl) {
+					modalEl = document.createElement("pagefind-modal") as PagefindModalElement;
+					document.body.appendChild(modalEl);
+				}
+
+				if (modalEl.dialogEl?.id) {
+					triggerBtn.setAttribute("aria-controls", modalEl.dialogEl.id);
+				}
+
+				if (!closeListenerAttached) {
+					closeListenerAttached = true;
+					modalEl.addEventListener(
+						"close",
+						() => {
+							triggerBtn.setAttribute("aria-expanded", "false");
+							triggerBtn.focus();
+						},
+						true,
+					);
+				}
+
+				return modalEl;
+			})().catch((err) => {
+				loadPromise = null;
+				throw err;
+			});
+
+			return loadPromise;
+		};
+
+		const openSearch = async (): Promise<void> => {
+			if (import.meta.env.DEV) {
+				console.info(
+					"Search is disabled in dev mode because Pagefind index files are generated during `pnpm run build`.",
+				);
+				return;
+			}
+
+			const existingModal = document.querySelector("pagefind-modal") as PagefindModalElement | null;
+			if (existingModal?.isOpen) return;
+
+			triggerBtn.setAttribute("aria-busy", "true");
+			try {
+				const modalEl = await loadPagefindModal();
+				if (modalEl.dialogEl?.id) {
+					triggerBtn.setAttribute("aria-controls", modalEl.dialogEl.id);
+				}
+				modalEl.open();
+				triggerBtn.setAttribute("aria-expanded", "true");
+			} catch (err) {
+				console.error("Failed to load Pagefind search UI:", err);
+			} finally {
+				triggerBtn.removeAttribute("aria-busy");
+			}
+		};
+
+		triggerBtn.addEventListener("click", () => {
+			void openSearch();
+		});
+
+		document.addEventListener("keydown", (event: KeyboardEvent) => {
+			if (
+				!(event.metaKey || event.ctrlKey) ||
+				event.altKey ||
+				event.shiftKey ||
+				event.key.toLowerCase() !== "k"
+			) {
+				return;
+			}
+
+			const activeEl = document.activeElement;
+			const isTyping =
+				activeEl instanceof HTMLElement &&
+				(activeEl.tagName === "INPUT" ||
+					activeEl.tagName === "TEXTAREA" ||
+					activeEl.isContentEditable);
+
+			if (isTyping) return;
+
+			event.preventDefault();
+			void openSearch();
+		});
+	}
+</script>
