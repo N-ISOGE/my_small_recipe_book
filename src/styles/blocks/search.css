@@ -1,5 +1,3 @@
-@import "@pagefind/component-ui/css" layer(pagefind);
-
 :root {
 	--pf-text-muted: var(--color-global-text);
 	--pf-background: var(--color-global-bg);
@@ -23,9 +21,12 @@
 	width: calc(var(--spacing) * 9);
 	height: calc(var(--spacing) * 9);
 	padding: 8px;
+	background: transparent;
+	color: var(--pf-text-muted);
 	accent-color: var(--color-accent);
 	border: 0;
 	border-radius: 0;
+	cursor: pointer;
 
 	&:hover {
 		@media (hover: hover) {
@@ -36,57 +37,17 @@
 	&:focus-visible {
 		outline: auto;
 	}
+	&[aria-busy="true"] {
+		opacity: 0.6;
+		cursor: progress;
+	}
 
 	.pf-trigger-icon {
 		width: calc(var(--spacing) * 7);
 		height: calc(var(--spacing) * 7);
-	}
-}
-
-dialog.pf-modal::backdrop {
-	backdrop-filter: blur(8px);
-}
-
-.pf-modal-body {
-	--pf-hover: var(--color-global-bg);
-
-	.pf-result-link,
-	.pf-heading-link {
-		background-size: 100% 6px;
-		background-position: bottom;
-		background-repeat: repeat-x;
-		background-image: linear-gradient(
-			transparent,
-			transparent 5px,
-			var(--color-global-text) 5px,
-			var(--color-global-text)
-		);
-
-		&:hover {
-			text-decoration: none;
-			background-image: linear-gradient(
-				transparent,
-				transparent 4px,
-				var(--color-link) 4px,
-				var(--color-link)
-			);
-		}
-	}
-
-	.pf-heading-link {
-		align-self: flex-start;
-	}
-
-	.pf-heading-excerpt {
-		mark {
-			--pf-mark: var(--color-accent-2);
-			font-weight: var(--font-weight-semibold);
-		}
-	}
-}
-
-.pf-keyboard-hints {
-	kbd {
-		color: var(--color-zinc-800);
+		flex-shrink: 0;
+		background: transparent;
+		-webkit-mask-image: none;
+		mask-image: none;
 	}
 }
