@@ -12,6 +12,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { WebmentionsCache, WebmentionsChildren, WebmentionsFeed } from "@/types";
+import { sanitizeHttpUrl } from "@/utils/url";
+
+export { sanitizeHttpUrl };
 
 const DOMAIN = import.meta.env.SITE;
 const CACHE_DIR = fileURLToPath(cacheDir);
@@ -55,19 +58,38 @@ function mergeWebmentions(a: WebmentionsCache, b: WebmentionsFeed): WebmentionsC
 	);
 }
 
+function sanitizeWebmention(webmention: WebmentionsChildren): WebmentionsChildren {
+	return {
+		...webmention,
+		url: sanitizeHttpUrl(webmention.url) ?? "",
+		author: webmention.author
+			? {
+					...webmention.author,
+					url: sanitizeHttpUrl(webmention.author.url) ?? "",
+					photo: sanitizeHttpUrl(webmention.author.photo) ?? "",
+				}
+			: null,
+	};
+}
+
 // filter out WebmentionChildren
 export function filterWebmentions(webmentions: WebmentionsChildren[]) {
-	return webmentions.filter((webmention) => {
-		// make sure the mention has a property so we can sort them later
-		if (!validWebmentionTypes.includes(webmention["wm-property"])) return false;
+	return webmentions
+		.filter((webmention) => {
+			// make sure the mention has a property so we can sort them later
+			if (!validWebmentionTypes.includes(webmention["wm-property"])) return false;
 
-		// make sure 'mention-of' or 'in-reply-to' has text content.
-		if (webmention["wm-property"] === "mention-of" || webmention["wm-property"] === "in-reply-to") {
-			return webmention.content && webmention.content.text !== "";
-		}
+			// make sure 'mention-of' or 'in-reply-to' has text content.
+			if (
+				webmention["wm-property"] === "mention-of" ||
+				webmention["wm-property"] === "in-reply-to"
+			) {
+				return webmention.content && webmention.content.text !== "";
+			}
 
-		return true;
-	});
+			return true;
+		})
+		.map(sanitizeWebmention);
 }
 
 // save combined webmentions in cache file
@@ -94,7 +116,11 @@ function getFromCache(): WebmentionsCache {
 	if (fs.existsSync(filePath)) {
 		const data = fs.readFileSync(filePath, "utf-8");
 		console.log("Webmentions retrieved from cache");
-		return JSON.parse(data);
+		const parsed = JSON.parse(data) as WebmentionsCache;
+		return {
+			lastFetched: parsed.lastFetched ?? null,
+			children: Array.isArray(parsed.children) ? parsed.children.map(sanitizeWebmention) : [],
+		};
 	}
 	// no cache found
 	console.log("No Webmentions cache found");
@@ -128,5 +154,5 @@ let webMentionsPromise: Promise<WebmentionsCache> | null = null;
 export async function getWebmentionsForUrl(url: string) {
 	if (!webMentionsPromise) webMentionsPromise = getAndCacheWebmentions();
 	const webMentions = await webMentionsPromise;
-	return webMentions.children.filter((entry) => entry["wm-target"] === url);
+	return webMentions.children.filter((entry) => entry["wm-target"] === url).map(sanitizeWebmention);
 }

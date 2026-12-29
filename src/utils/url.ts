@@ -18,3 +18,24 @@ export function isCurrentPath(pathname: string, path: string): boolean {
 	const strip = (value: string) => value.replace(/\/+$/, "");
 	return strip(pathname) === strip(withBase(path));
 }
+
+/**
+ * Validates and normalizes an external URL string, allowing only `http:` and `https:` schemes.
+ * Returns the normalized URL string or `null` if the input is missing, malformed, or uses a
+ * disallowed scheme (e.g. `javascript:`, `data:`, `vbscript:`, or relative paths).
+ */
+export function sanitizeHttpUrl(value: string | null | undefined): string | null {
+	if (typeof value !== "string") return null;
+	const trimmed = value.trim();
+	if (!trimmed) return null;
+
+	try {
+		const parsed = new URL(trimmed);
+		if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+			return parsed.href;
+		}
+		return null;
+	} catch {
+		return null;
+	}
+}
